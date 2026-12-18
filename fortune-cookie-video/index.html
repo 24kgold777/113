@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the Fortune Gets Inside</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, lerpColor } from "/core/runtime/motion.js";
+
+const ACT = 6;
+const acts = [
+  ["HIDDEN IN PLAIN SIGHT", "How does the fortune get inside?", "It isn't slipped in afterwards. It's folded in while the cookie is still soft."],
+  ["STEP 1 · BATTER", "A drop becomes a disc", "A thin batter of flour, sugar, egg white and oil spreads on a hot plate."],
+  ["STEP 2 · BAKE", "Baked flat, not folded", "It bakes flat, browning from the edges in. It stays soft for only a moment."],
+  ["STEP 3 · FORTUNE", "Seconds to work", "Fresh from the oven, the paper slip drops onto the warm, bendy disc."],
+  ["STEP 4 · FOLD", "Half, then bent", "Folded in half, then pressed over a metal edge into the classic shape."],
+  ["STEP 5 · SET", "Locked in", "As it cools the sugar hardens, and the fortune is sealed inside for good."],
+];
+const DUR = acts.length * ACT;
+const captions = acts.map(([, , text], i) => ({ start: i * ACT + 0.3, end: (i + 1) * ACT - 0.1, text }));
+
+// Factory line: plates ride the belt at SPEED; every station is a function of a plate's x.
+const SPEED = 60, GAP = 220, R = 92;
+const NOZZLE = 300, OVEN_IN = 700, OVEN_OUT = 1500, SLIP = 1800, FOLD_A = 1950, FOLD_B = 2100, ROD = 2275, COOL = 2450, BELT_END = 2950;
+const plateX = i => i * GAP - 3000; // position at t=0
+const passTime = (i, x) => (x - plateX(i)) / SPEED; // when plate i reaches station x
+
+const events = [{ t: 0.2, sfx: "whoosh", gain: 0.5 }, { t: 1.5, sfx: "pop", gain: 0.9 }];
+for (let k = 1; k < acts.length; k++) events.push({ t: k * ACT, sfx: "whoosh", gain: 0.45 });
+for (let i = 0; i < 40; i++) {
+  const add = (x, sfx, gain, a, b) => { const t = passTime(i, x); if (t > a && t < b) events.push({ t, sfx, gain }); };
+  add(NOZZLE, "pop", 0.6, 6, 12);
+  add(SLIP, "paper_flip", 0.8, 18, 24);
+  add((FOLD_A + FOLD_B) / 2, "click", 0.7, 24, 30);
+  add(ROD, "stamp", 0.5, 24, 30);
+}
+events.push({ t: 34.6, sfx: "chime", gain: 0.6 });
+events.sort((a, b) => a.t - b.t);
+
+const st = new ExplainerStage({
+  id: "fortune-cookie-line", title: document.title, duration: DUR, fps: 30, bg: "#F4E9DA", captions, events,
+  chapters: acts.map(([label], i) => ({ title: label, start: i * ACT, end: (i + 1) * ACT })),
+});
+st.meta.bgm = "bento_warm";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+
+const C = {
+  bg: "#F4E9DA", ink: "#23202A", red: "#C8352E", belt: "#34323A", beltLine: "#46434D", rail: "#A9B1BA",
+  plate: "#57545F", plateRim: "#6F6C79", steel: "#C9CED6", steelDark: "#8C939D",
+  batter: "#F2DCA8", golden: "#E0A54A", edge: "#B06A22", under: "#D89238",
+};
+
+function slipShape(ctx, w = 150, h = 30) {
+  ctx.fillStyle = "#FFFDF8";
+  ctx.strokeStyle = "rgba(0,0,0,0.12)";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeRect(-w / 2, -h / 2, w, h);
+  ctx.fillStyle = C.red;
+  for (let k = 0; k < 4; k++) ctx.fillRect(-w / 2 + 14 + k * (w - 28) / 4, -2, (w - 28) / 4 - 10, 4);
+}
+
+function crescentPath(ctx, r, b) {
+  const cx = r * (1 - 0.3 * b), cy = r * 0.35 * b;
+  ctx.beginPath();
+  ctx.moveTo(-cx, cy);
+  ctx.bezierCurveTo(-cx, r * 1.33, cx, r * 1.33, cx, cy);
+  ctx.quadraticCurveTo(0, r * 0.95 * b, -cx, cy);
+  ctx.closePath();
+}
+
+// Top-down cookie: bake 0..1, fold 0..1 (top half flips down), bend 0..1, slip boolean.
+function drawCookie(ctx, x, y, r, { bake = 1, fold = 0, bend = 0, slip = false, set = 0 } = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  const top = lerpColor(C.batter, C.golden, bake);
+  const under = lerpColor(C.under, "#C98330", set);
+  const edgeW = 7 * bake;
+  const drawSlip = () => { ctx.save(); ctx.scale(1 - 0.4 * bend, 1); slipShape(ctx); ctx.restore(); };
+  if (bend > 0) {
+    drawSlip();
+    crescentPath(ctx, r, bend);
+    ctx.fillStyle = under; ctx.fill();
+    ctx.strokeStyle = C.edge; ctx.lineWidth = 6; ctx.stroke();
+    ctx.globalAlpha = 0.35 + 0.3 * set;
+    ctx.beginPath(); ctx.ellipse(-r * 0.15, r * 0.75, r * 0.32, r * 0.1, -0.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFF3D6"; ctx.fill();
+    ctx.restore();
+    return;
+  }
+  const half = (startA, color) => {
+    ctx.beginPath(); ctx.arc(0, 0, r, startA, startA + Math.PI); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+    if (edgeW > 0.5) { ctx.strokeStyle = C.edge; ctx.lineWidth = edgeW; ctx.stroke(); }
+  };
+  half(0, top);
+  if (fold < 0.5) {
+    ctx.save(); ctx.scale(1, Math.cos(Math.PI * fold)); half(Math.PI, top); ctx.restore();
+    if (slip) drawSlip();
+  } else {
+    if (slip) drawSlip();
+    ctx.save(); ctx.scale(1, Math.cos(Math.PI * fold)); half(Math.PI, under); ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawLine(ctx, t) {
+  // floor tiles
+  ctx.strokeStyle = "rgba(35,32,42,0.06)"; ctx.lineWidth = 2;
+  for (let gx = -1200; gx < 3600; gx += 160) { ctx.beginPath(); ctx.moveTo(gx, -900); ctx.lineTo(gx, 900); ctx.stroke(); }
+  for (let gy = -900; gy < 900; gy += 160) { ctx.beginPath(); ctx.moveTo(-1200, gy); ctx.lineTo(3600, gy); ctx.stroke(); }
+  // belt with moving slats
+  ctx.fillStyle = "rgba(35,32,42,0.18)"; ctx.fillRect(-1200, -150, BELT_END + 1200, 318);
+  ctx.fillStyle = C.belt; ctx.fillRect(-1200, -140, BELT_END + 1200, 280);
+  ctx.strokeStyle = C.beltLine; ctx.lineWidth = 6;
+  const off = (SPEED * t) % 80;
+  for (let sx = -1200 + off; sx < BELT_END; sx += 80) { ctx.beginPath(); ctx.moveTo(sx, -138); ctx.lineTo(sx, 138); ctx.stroke(); }
+  ctx.fillStyle = C.rail; ctx.fillRect(-1200, -156, BELT_END + 1200, 16); ctx.fillRect(-1200, 140, BELT_END + 1200, 16);
+  // end bin full of finished cookies
+  ctx.fillStyle = "#8A5A35"; ctx.fillRect(BELT_END + 10, -230, 300, 460);
+  ctx.fillStyle = "#A87048"; ctx.fillRect(BELT_END + 28, -212, 264, 424);
+  for (let k = 0; k < 14; k++) {
+    const bx = BELT_END + 70 + (k % 3) * 85 + (Math.floor(k / 3) % 2) * 30, by = -170 + Math.floor(k / 3) * 80;
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(k * 1.7); drawCookie(ctx, 0, -20, 46, { bend: 1, set: 1, slip: true }); ctx.restore();
+  }
+  // plates + cookies
+  for (let i = 0; i < 40; i++) {
+    const x = plateX(i) + SPEED * t;
+    if (x < -900 || x > BELT_END - 60) continue;
+    ctx.beginPath(); ctx.arc(x, 0, 112, 0, Math.PI * 2);
+    ctx.fillStyle = x > COOL ? "#6A6773" : C.plate; ctx.fill();
+    ctx.strokeStyle = C.plateRim; ctx.lineWidth = 8; ctx.stroke();
+    const spread = smoothstep(NOZZLE - 12, NOZZLE + 90, x);
+    if (spread <= 0) continue;
+    const slipIn = smoothstep(SLIP - 70, SLIP, x);
+    if (slipIn > 0 && slipIn < 1) {
+      ctx.save(); ctx.translate(x, lerp(-230, 0, slipIn)); slipShape(ctx); ctx.restore();
+    }
+    drawCookie(ctx, x, 0, R * (0.2 + 0.8 * spread), {
+      bake: smoothstep(OVEN_IN + 60, OVEN_OUT - 60, x),
+      slip: slipIn >= 1,
+      fold: smoothstep(FOLD_A, FOLD_B, x),
+      bend: smoothstep(ROD - 70, ROD + 80, x),
+      set: smoothstep(COOL, COOL + 300, x),
+    });
+  }
+  // nozzle: arm + hopper, with a hanging drop when a plate approaches
+  ctx.fillStyle = C.steelDark; ctx.fillRect(NOZZLE - 22, -215, 44, 155);
+  ctx.beginPath(); ctx.arc(NOZZLE, -215, 30, 0, Math.PI * 2); ctx.fillStyle = C.steelDark; ctx.fill();
+  ctx.beginPath(); ctx.arc(NOZZLE, 0, 62, 0, Math.PI * 2); ctx.fillStyle = C.steel; ctx.fill();
+  ctx.strokeStyle = C.steelDark; ctx.lineWidth = 6; ctx.stroke();
+  ctx.beginPath(); ctx.arc(NOZZLE, 0, 22, 0, Math.PI * 2); ctx.fillStyle = "#5D636C"; ctx.fill();
+  // oven with a viewing window
+  ctx.save();
+  ctx.beginPath(); ctx.rect(OVEN_IN, -190, OVEN_OUT - OVEN_IN, 380); ctx.rect(OVEN_IN + 50, -118, OVEN_OUT - OVEN_IN - 100, 236);
+  ctx.fillStyle = "#3E4450"; ctx.fill("evenodd");
+  ctx.fillStyle = "rgba(255,140,40,0.22)"; ctx.fillRect(OVEN_IN + 50, -118, OVEN_OUT - OVEN_IN - 100, 236);
+  for (let hx = OVEN_IN + 110; hx < OVEN_OUT - 60; hx += 120) {
+    ctx.strokeStyle = `rgba(255,${110 + 40 * Math.sin(t * 3 + hx)},40,0.75)`; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(hx, -190); ctx.lineTo(hx, -118); ctx.moveTo(hx, 118); ctx.lineTo(hx, 190); ctx.stroke();
+  }
+  ctx.restore();
+  // slip feeder above the belt
+  ctx.fillStyle = C.steelDark; ctx.fillRect(SLIP - 95, -300, 190, 120);
+  ctx.fillStyle = C.steel; ctx.fillRect(SLIP - 85, -280, 170, 70);
+  for (let k = 0; k < 5; k++) { ctx.save(); ctx.translate(SLIP, -252 + k * 4); slipShape(ctx); ctx.restore(); }
+  // folding rod
+  ctx.fillStyle = "rgba(35,32,42,0.25)"; ctx.fillRect(ROD - 6, -180, 30, 360);
+  ctx.fillStyle = C.steel; ctx.fillRect(ROD - 13, -190, 26, 380);
+  ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.5; ctx.fillRect(ROD - 8, -190, 5, 380); ctx.globalAlpha = 1;
+}
+
+const CAMS = [null, [NOZZLE + 120, 1.45], [1100, 0.95], [SLIP, 1.45], [2190, 1.2], [2700, 1.15]];
+function camAt(t) {
+  const a = Math.min(acts.length - 1, Math.floor(t / ACT));
+  const cur = CAMS[a], prev = CAMS[Math.max(1, a - 1)];
+  const k = a <= 1 ? 1 : smoothstep(a * ACT, a * ACT + 1.3, t);
+  const port = st.isPortrait ? 0.72 : 1;
+  return { cx: lerp(prev[0], cur[0], k) + 18 * Math.sin(t * 0.45), z: lerp(prev[1], cur[1], k) * port * (1 + 0.012 * (t % ACT)) };
+}
+
+function drawHook(ctx, t) {
+  const cx = st.W / 2, cy = st.H * (st.isPortrait ? 0.56 : 0.6);
+  const r = st.isPortrait ? 230 : 210;
+  ctx.beginPath(); ctx.arc(cx, cy, r * 1.9, 0, Math.PI * 2); ctx.fillStyle = "#EEDCC3"; ctx.fill();
+  const crack = smoothstep(1.3, 2.4, t), rise = smoothstep(2.0, 3.6, t);
+  // slip slides up out of the crack
+  ctx.save(); ctx.translate(cx, cy + r * 0.5 - rise * r * 0.9); ctx.rotate(-0.04); ctx.scale(2.6, 2.6); slipShape(ctx); ctx.restore();
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(cx + side * crack * r * 0.55, cy + crack * 18);
+    ctx.rotate(side * crack * 0.22);
+    ctx.beginPath(); ctx.rect(side < 0 ? -r * 2 : 0, -r * 2, r * 2, r * 4); ctx.clip();
+    drawCookie(ctx, 0, -r * 0.4, r, { bend: 1, set: 1 });
+    ctx.restore();
+  }
+}
+
+st.start(t => {
+  const ctx = st.ctx;
+  const a = Math.min(acts.length - 1, Math.floor(t / ACT));
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, st.W, st.H);
+  if (a === 0) {
+    st.useCamera({ zoom: 1 + 0.03 * t, t }, () => drawHook(ctx, t));
+  } else {
+    const { cx, z } = camAt(t);
+    ctx.save();
+    ctx.translate(st.W / 2, st.H * (st.isPortrait ? 0.56 : 0.6));
+    ctx.scale(z, z);
+    ctx.translate(-cx, 0);
+    drawLine(ctx, t);
+    ctx.restore();
+  }
+  // cut flash between the hook and the factory line
+  const flash = 1 - clamp(Math.abs(t - ACT) / 0.3, 0, 1);
+  if (flash > 0) { ctx.fillStyle = `rgba(244,233,218,${flash})`; ctx.fillRect(0, 0, st.W, st.H); }
+
+  const [label, phrase] = acts[a];
+  const inA = smoothstep(a * ACT + 0.1, a * ACT + 0.6, t);
+  const top = st.safe.top + (st.isPortrait ? 40 : 20);
+  st.drawText(label, st.safe.left, top, { size: st.isPortrait ? 30 : 26, weight: 800, color: C.red, letterSpacing: 4, alpha: inA, baseline: "top", role: "label" });
+  st.drawText(phrase, st.safe.left, top + (st.isPortrait ? 56 : 46), { size: st.isPortrait ? 70 : 76, weight: 800, color: C.ink, alpha: inA, baseline: "top", maxWidth: st.safe.w, role: "headline" });
+  st.drawCaptions(t, captions, { bg: "rgba(35,32,42,0.9)", accent: C.golden });
+});
+</script>
+</body>
+</html>
