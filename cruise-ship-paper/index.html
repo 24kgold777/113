@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How a Cruise Ship Is Built (Paper Cut)</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createRng, noise2D, clamp, lerp, smoothstep } from "/core/runtime/motion.js";
+
+const ACT = 6;
+const acts = [
+  ["MADE BEFORE YOU NOTICED", "There's a coin under this ship", "Shipbuilders hide a coin under the keel for luck. Here's how the rest gets built."],
+  ["STEP 1 · STEEL", "Flat steel, cut to shape", "It starts as flat steel plates, cut by machine and welded into huge blocks."],
+  ["STEP 2 · KEEL", "A coin for luck", "The first block is lowered into a dry dock, right on top of the coin."],
+  ["STEP 3 · STACK", "Built like building blocks", "Block after block, the hull rises deck by deck. Dozens of blocks in all."],
+  ["STEP 4 · CABINS", "Cabins slide in like drawers", "Many cabins arrive finished from a factory, bathroom included, and slide in whole."],
+  ["STEP 5 · FLOAT", "Then add water", "The dock floods and the ship floats for the first time, roughly two years after the first cut."],
+];
+const DUR = acts.length * ACT;
+const captions = acts.map(([, , text], i) => ({ start: i * ACT + 0.3, end: (i + 1) * ACT - 0.1, text }));
+
+// ---- ship layout in scene units (side view, y down; dock floor 250, ground 40) ----
+const COLW = 130, X0 = -780, FLOOR = 250, GROUND = 40, KEEL_X = -65;
+const ROWS = [
+  { y: 140, h: 80, c0: 0, c1: 11, kind: "red" }, { y: 60, h: 80, c0: 0, c1: 11, kind: "red" },
+  { y: -20, h: 80, c0: 0, c1: 11, kind: "navy" },
+  { y: -80, h: 60, c0: 1, c1: 10, kind: "white" }, { y: -140, h: 60, c0: 1, c1: 10, kind: "white" },
+  { y: -200, h: 60, c0: 1, c1: 10, kind: "white" },
+  { y: -260, h: 60, c0: 2, c1: 9, kind: "white" }, { y: -320, h: 60, c0: 2, c1: 9, kind: "white" },
+];
+const blocks = [];
+ROWS.forEach((r, ri) => { for (let c = r.c0; c <= r.c1; c++) blocks.push({ ri, c, x: X0 + c * COLW, ...r }); });
+blocks.sort((a, b) => a.ri - b.ri || Math.abs(a.c - 5) - Math.abs(b.c - 5) || a.c - b.c);
+const DROP = 0.5;
+blocks.forEach((b, k) => { b.land = k === 0 ? 15.6 : lerp(18.4, 23.4, (k - 1) / (blocks.length - 2)); b.seed = k * 7.31; });
+const modules = [];
+for (let r = 3; r <= 5; r++) for (let s = 0; s < 20; s++) modules.push({ r, s, x: X0 + COLW + s * 65, start: 24.6 + s * 0.17 + (r - 3) * 0.05 });
+
+const events = [{ t: 0.2, sfx: "paper_flip", gain: 0.6 }, { t: 4.4, sfx: "chime", gain: 0.6 }];
+for (let k = 1; k < acts.length; k++) events.push({ t: k * ACT, sfx: "paper_flip", gain: 0.55 });
+events.push({ t: 6.6, sfx: "marker", gain: 0.5 }, { t: 13.4, sfx: "chime", gain: 0.45 }, { t: 15.6, sfx: "stamp", gain: 0.8 });
+for (let k = 0; k < 8; k++) events.push({ t: 9.8 + k * 0.22, sfx: "pop", gain: 0.35 });
+blocks.forEach((b, k) => { if (k > 0 && k % 6 === 0) events.push({ t: b.land, sfx: "pop", gain: 0.4 }); });
+modules.forEach(m => { if (m.r === 4 && m.s % 3 === 0) events.push({ t: m.start + 1.1, sfx: "click", gain: 0.4 }); });
+events.push({ t: 30.6, sfx: "whoosh", gain: 0.5 }, { t: 34.8, sfx: "chime", gain: 0.6 });
+events.sort((a, b) => a.t - b.t);
+
+const st = new ExplainerStage({
+  id: "cruise-ship-paper", title: document.title, duration: DUR, fps: 30, bg: "#2A1B17", captions, events,
+  chapters: acts.map(([label], i) => ({ title: label, start: i * ACT, end: (i + 1) * ACT })),
+});
+st.meta.bgm = "bento_warm";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const c = st.ctx;
+
+const P = {
+  card: "#F2E6D0", sky: "#BFDCEB", ground: "#D8C3A0", pit: "#B9A27E", wall: "#9C8562", ink: "#1B1411",
+  hullRed: "#B5402F", navy: "#24406A", white: "#FBF7EF", window: "#5E86AA", crane: "#D24A2E",
+  steel: "#AEB6BE", steelDark: "#727C87", gold: "#E9B935", sea: ["#3F7FB5", "#5797C8", "#78B2DA"],
+};
+const FILL = { red: P.hullRed, navy: P.navy, white: P.white };
+
+// ---- paper helpers ----
+const tq = t => Math.floor(t * 12) / 12; // stop-motion clock: moving paper steps at 12 fps
+const boil = (seed, t) => noise2D(seed, Math.floor(t * 6), 17) * 0.006; // tiny hand-placed wobble
+function cut(path, fill, { shadow = 7, edge = true } = {}) {
+  c.save();
+  if (shadow) { c.shadowColor = "rgba(20,10,8,0.45)"; c.shadowBlur = shadow * 1.4; c.shadowOffsetY = shadow * 0.8; c.shadowOffsetX = shadow * 0.3; }
+  c.fillStyle = fill; c.fill(path);
+  c.restore();
+  if (edge) { c.save(); c.strokeStyle = "rgba(255,250,240,0.35)"; c.lineWidth = 1.5; c.stroke(path); c.restore(); }
+}
+const rect = (x, y, w, h) => { const p = new Path2D(); p.rect(x, y, w, h); return p; };
+const circle = (x, y, r) => { const p = new Path2D(); p.arc(x, y, r, 0, Math.PI * 2); return p; };
+function pen(d, w = 2.5, color = P.ink) { c.save(); c.strokeStyle = color; c.lineWidth = w; c.lineCap = "round"; c.stroke(typeof d === "string" ? new Path2D(d) : d); c.restore(); }
+
+function makeStock() {
+  const cv = document.createElement("canvas"); cv.width = cv.height = 1024;
+  const g = cv.getContext("2d"), im = g.createImageData(1024, 1024), rng = createRng(301);
+  for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
+    const i = (y * 1024 + x) * 4, n = 4 * noise2D(x / 115, y / 135, 81) + 2 * noise2D(x / 17, y / 19, 9) + 9 * (rng() - 0.5);
+    im.data[i] = im.data[i + 1] = im.data[i + 2] = n > 0 ? 255 : 0; im.data[i + 3] = Math.abs(n);
+  }
+  g.putImageData(im, 0, 0); return cv;
+}
+const stock = makeStock();
+function wood(w, h) {
+  const rng = createRng(13);
+  for (let y = -40; y < h + 200; y += 187) {
+    const g = c.createLinearGradient(0, y, 0, y + 187);
+    g.addColorStop(0, "#59342A"); g.addColorStop(0.5, "#72432E"); g.addColorStop(1, "#4C2A24");
+    c.fillStyle = g; c.fillRect(0, y, w, 187);
+    c.fillStyle = "#1E1117"; c.fillRect(0, y, w, 7);
+    for (let j = 0; j < 30; j++) { const x = rng() * (w + 650) - 480; pen(`M${x} ${y + 10 + rng() * 170} q${rng() * 300} ${rng() * 21 - 10} ${rng() * 800} 0`, rng() * 4 + 0.7, "rgba(23,11,16,0.18)"); }
+  }
+  const v = c.createRadialGradient(w * 0.45, h * 0.5, 0, w * 0.45, h * 0.5, Math.max(w, h) * 0.7);
+  v.addColorStop(0, "rgba(255,189,98,0.10)"); v.addColorStop(1, "rgba(24,14,25,0.8)");
+  c.fillStyle = v; c.fillRect(0, 0, w, h);
+}
+function pushpin(x, y) {
+  cut(circle(x, y, 13), "#A02725", { shadow: 5, edge: false });
+  c.fillStyle = "#E87A54"; c.beginPath(); c.ellipse(x - 4, y - 4, 5, 4, 0, 0, Math.PI * 2); c.fill();
+}
+
+// ---- scene pieces (scene units) ----
+function hullPath() {
+  const p = new Path2D();
+  p.moveTo(-780, -20); p.lineTo(800, -20); p.quadraticCurveTo(700, 120, 560, 220);
+  p.lineTo(-700, 220); p.quadraticCurveTo(-780, 220, -780, 140); p.closePath(); return p;
+}
+const HULL = hullPath();
+
+function backdrop() {
+  cut(rect(-1300, -900, 2600, 940), P.sky, { shadow: 0, edge: false });
+  cut(circle(760, -560, 90), "#F6C75A", { shadow: 4 });
+  for (const [x, y, s] of [[-700, -620, 1], [250, -700, 0.8], [-150, -560, 0.6]]) {
+    const p = new Path2D(); p.ellipse(x, y, 110 * s, 40 * s, 0, 0, Math.PI * 2); p.ellipse(x + 60 * s, y - 25 * s, 70 * s, 45 * s, 0, 0, Math.PI * 2); p.ellipse(x - 60 * s, y - 10 * s, 60 * s, 35 * s, 0, 0, Math.PI * 2);
+    cut(p, "#FFFFFF", { shadow: 4, edge: false });
+  }
+  cut(rect(-1300, GROUND, 2600, 700), P.ground, { shadow: 6 });
+  cut(rect(-1000, GROUND, 2000, FLOOR - GROUND + 30), P.pit, { shadow: 0 });
+  cut(rect(-1000, GROUND, 26, FLOOR - GROUND + 30), P.wall, { shadow: 3 });
+  cut(rect(974, GROUND, 26, FLOOR - GROUND + 30), P.wall, { shadow: 3 });
+  for (let k = 0; k < 11; k++) cut(rect(X0 + k * COLW + 45, 222, 40, FLOOR + 30 - 222), "#6A5B4C", { shadow: 3 });
+}
+function coin(glint) {
+  cut(circle(KEEL_X, 232, 12), P.gold, { shadow: 3 });
+  pen(circle(KEEL_X, 232, 7), 1.5, "#A87F12");
+  if (glint > 0) { c.save(); c.globalAlpha = glint; pen(`M${KEEL_X - 26} 232 L${KEEL_X + 26} 232 M${KEEL_X} 206 L${KEEL_X} 258`, 3, "#FFF6C8"); c.restore(); }
+}
+function blockFace(b, x, y, cutaway) {
+  cut(rect(x + 2, y + 2, COLW - 4, b.h - 4), FILL[b.kind], { shadow: 4 });
+  if (b.kind === "white") {
+    if (cutaway > 0 && b.ri >= 3 && b.ri <= 5) { c.save(); c.globalAlpha = cutaway; c.fillStyle = "#3B3330"; c.fillRect(x + 6, y + 6, COLW - 12, b.h - 12); c.restore(); }
+    else { c.fillStyle = P.window; for (const wx of [16, 80]) c.fillRect(x + wx, y + 18, 34, 22); }
+  }
+}
+function ship(t, { built = 99, cutaway = 0, funnel = 0, lift = 0, modT = -1 } = {}) {
+  c.save(); c.translate(0, -lift);
+  c.save(); c.clip(HULL);
+  for (const b of blocks) {
+    if (b.ri > 2 || built < b.land - DROP) continue;
+    const p = smoothstep(b.land - DROP, b.land, built);
+    c.save(); c.translate(b.x + COLW / 2, b.y + b.h / 2 - (1 - p) * (1 - p) * 420); c.rotate((1 - p) * Math.sin(b.seed) * 0.3 + boil(b.seed, t));
+    blockFace(b, -COLW / 2, -b.h / 2, 0); c.restore();
+  }
+  c.restore();
+  pen(HULL, 3, "rgba(27,20,17,0.5)");
+  for (const b of blocks) {
+    if (b.ri <= 2 || built < b.land - DROP) continue;
+    const p = smoothstep(b.land - DROP, b.land, built);
+    c.save(); c.translate(b.x + COLW / 2, b.y + b.h / 2 - (1 - p) * (1 - p) * 420); c.rotate((1 - p) * Math.sin(b.seed) * 0.3 + boil(b.seed, t));
+    blockFace(b, -COLW / 2, -b.h / 2, cutaway); c.restore();
+  }
+  if (cutaway > 0 && modT >= 0) {
+    c.save(); c.globalAlpha = cutaway;
+    for (const m of modules) {
+      if (modT < m.start) continue;
+      const x = lerp(1060, m.x, smoothstep(m.start, m.start + 1.1, modT)), y = ROWS[m.r].y;
+      cut(rect(x + 5, y + 6, 55, 48), "#F7F1E4", { shadow: 3 });
+      c.fillStyle = "#8EC0E2"; c.fillRect(x + 9, y + 36, 28, 13);
+      c.fillStyle = "#CFC6B8"; c.fillRect(x + 41, y + 14, 15, 35);
+    }
+    c.restore();
+  }
+  if (funnel > 0) {
+    const fy = -(1 - funnel) * (1 - funnel) * 300, p = new Path2D();
+    p.moveTo(-470, -320 + fy); p.lineTo(-330, -320 + fy); p.lineTo(-350, -430 + fy); p.lineTo(-460, -430 + fy); p.closePath();
+    cut(p, P.white, { shadow: 5 }); cut(rect(-462, -430 + fy, 113, 24), P.navy, { shadow: 0 });
+  }
+  c.restore();
+}
+function crane(t, built) {
+  let active = null;
+  for (const b of blocks) if (built >= b.land - DROP - 0.4 && built < b.land + 0.05 && (!active || b.land > active.land)) active = b;
+  const tg = active || blocks[0], tx = tg.x + COLW / 2;
+  const p = active ? smoothstep(active.land - DROP, active.land, built) : 1;
+  const hookY = active ? active.y - (1 - p) * (1 - p) * 420 : -480;
+  cut(rect(-1090, -580, 50, GROUND + 580), P.crane, { shadow: 6 });
+  cut(rect(1040, -580, 50, GROUND + 580), P.crane, { shadow: 6 });
+  cut(rect(-1120, -600, 2240, 56), P.crane, { shadow: 6 });
+  c.fillStyle = "#FBF7EF"; for (let x = -1080; x < 1080; x += 120) c.fillRect(x, -580, 50, 16);
+  pen(`M${tx} -520 L${tx} ${hookY}`, 4, "#3B3330");
+  cut(rect(tx - 45, -550, 90, 36), "#3B3330", { shadow: 4 });
+}
+function water(level) {
+  if (level >= FLOOR + 30) return;
+  P.sea.forEach((col, i) => {
+    const y0 = level + i * 18, p = new Path2D();
+    p.moveTo(-974, FLOOR + 30); p.lineTo(-974, y0);
+    for (let x = -974; x <= 974; x += 40) p.lineTo(x, y0 + Math.sin(x / 70 + i * 1.7 + Math.floor(st.currentTime * 6) * 0.6) * 8);
+    p.lineTo(974, FLOOR + 30); p.closePath();
+    c.save(); c.globalAlpha = 0.9; cut(p, col, { shadow: 3 }); c.restore();
+  });
+}
+// steel shop: a grey plate with a dashed rib outline, a torch flame and a paper stack of ribs
+const RIB = (() => {
+  const pts = [[-110, -90], [-110, 20]];
+  const q = (a, k, b) => { for (let i = 1; i <= 10; i++) { const s = i / 10; pts.push([(1 - s) ** 2 * a[0] + 2 * (1 - s) * s * k[0] + s * s * b[0], (1 - s) ** 2 * a[1] + 2 * (1 - s) * s * k[1] + s * s * b[1]]); } };
+  q([-110, 20], [-110, 90], [-40, 90]); pts.push([40, 90]); q([40, 90], [110, 90], [110, 20]); pts.push([110, -90]);
+  return pts;
+})();
+function ribPath(n = RIB.length) { const p = new Path2D(); p.moveTo(...RIB[0]); for (let i = 1; i < n; i++) p.lineTo(...RIB[i]); return p; }
+function steelShop(t) {
+  const L = tq(t) - ACT;
+  cut(rect(-1300, -900, 2600, 1800), "#E6DCCB", { shadow: 0, edge: false });
+  c.save(); if (st.isPortrait) c.translate(0, -300); else c.translate(-420, -60); c.rotate(-0.03 + boil(3, t));
+  cut(rect(-260, -190, 520, 380), P.steel, { shadow: 8 });
+  c.save(); c.setLineDash([14, 12]); pen(ribPath(), 4, "rgba(27,20,17,0.45)"); c.restore();
+  const p = clamp((L - 0.5) / 3.1, 0, 1), n = Math.max(1, Math.round(p * (RIB.length - 1)) + 1);
+  pen(ribPath(n), 9, "#3B3330");
+  if (p > 0 && p < 1) {
+    const [hx, hy] = RIB[n - 1], fl = new Path2D();
+    fl.moveTo(hx - 14, hy); fl.quadraticCurveTo(hx, hy - 60 - 12 * Math.sin(L * 30), hx + 14, hy); fl.closePath();
+    cut(fl, "#F29A3A", { shadow: 3 }); cut(circle(hx, hy - 6, 7), "#FFE07A", { shadow: 0, edge: false });
+  }
+  c.restore();
+  c.save(); if (st.isPortrait) c.translate(-80, 300); else c.translate(420, -20);
+  const shell = smoothstep(5.4, 5.9, L);
+  for (let k = 7; k >= 0; k--) {
+    const a = smoothstep(3.8 + k * 0.22, 4.0 + k * 0.22, L); if (a <= 0) continue;
+    c.save(); c.translate(k * 24, -k * 14 - (1 - a) * 160); c.rotate(boil(k + 20, t)); pen(ribPath(), 11, k === 0 ? "#5F6872" : P.steelDark); c.restore();
+  }
+  if (shell > 0) {
+    c.save(); c.globalAlpha = shell;
+    const front = ribPath(); front.closePath();
+    const box = new Path2D(); box.moveTo(-110, -90); box.lineTo(-110 + 168, -90 - 98); box.lineTo(110 + 168, -90 - 98); box.lineTo(110 + 168, 20 - 98); box.lineTo(110, 20); box.lineTo(110, -90); box.closePath();
+    cut(box, "#97A0AA", { shadow: 6 }); cut(front, "#B9C1C9", { shadow: 4 });
+    c.restore();
+  }
+  c.restore();
+}
+function magnifier(t) {
+  const k = smoothstep(1.2, 3.6, tq(t)), x = lerp(700, KEEL_X + 140, k), y = lerp(-250, 150, k);
+  c.save();
+  c.save(); c.beginPath(); c.arc(x, y, 120, 0, Math.PI * 2); c.clip();
+  c.translate(x, y); c.scale(3, 3); c.translate(-KEEL_X, -232);
+  cut(rect(KEEL_X - 80, 150, 160, 70), P.hullRed, { shadow: 0 }); cut(rect(KEEL_X - 20, 222, 40, 60), "#6A5B4C", { shadow: 0 });
+  cut(rect(KEEL_X - 200, 280, 400, 80), P.pit, { shadow: 0 });
+  coin(smoothstep(3.8, 4.3, t) * (1 - smoothstep(5.2, 5.8, t)));
+  c.restore();
+  const ring = new Path2D(); ring.arc(x, y, 132, 0, Math.PI * 2); ring.arc(x, y, 120, 0, Math.PI * 2, true);
+  cut(ring, "#3B3330", { shadow: 8 });
+  const handle = new Path2D(); handle.moveTo(x + 88, y + 96); handle.lineTo(x + 104, y + 80); handle.lineTo(x + 230, y + 206); handle.lineTo(x + 214, y + 222); handle.closePath();
+  cut(handle, "#7A4A2E", { shadow: 8 });
+  c.restore();
+}
+
+// ---- camera inside the pinned card ----
+const CAMS = [[0, -160, 1], [0, -40, 1.6], [0, -150, 1], [0, -170, 1], [0, -175, 1.55], [0, -150, 1]];
+function cam(t, a) {
+  const cur = CAMS[a], prev = CAMS[Math.max(0, a - 1)];
+  const k = a <= 2 ? 1 : smoothstep(a * ACT, a * ACT + 1.3, tq(t));
+  const z = lerp(prev[2], cur[2], k) * (st.isPortrait && a === 1 ? 0.78 : 1);
+  return [lerp(prev[0], cur[0], k), a === 1 && st.isPortrait ? 0 : lerp(prev[1], cur[1], k), z * (1 + 0.012 * (t % ACT))];
+}
+
+function drawWrappedCaption(t) {
+  const cue = captions.find(q => t >= q.start && t < q.end);
+  if (!cue) return;
+  const size = st.isPortrait ? 40 : 34, maxW = st.safe.w - 80, lh = size * 1.3;
+  const alpha = Math.min(smoothstep(cue.start, cue.start + 0.16, t), smoothstep(cue.end, cue.end - 0.14, t));
+  c.save(); c.font = `700 ${size}px Inter, -apple-system, sans-serif`;
+  const lines = []; let cur = "";
+  for (const w of cue.text.split(" ")) { const n = cur ? cur + " " + w : w; if (c.measureText(n).width > maxW && cur) { lines.push(cur); cur = w; } else cur = n; }
+  lines.push(cur);
+  const boxW = Math.max(...lines.map(l => c.measureText(l).width)) + 56, boxH = lines.length * lh + 26;
+  const bottom = st.safe.bottom - (st.isPortrait ? 40 : 8);
+  c.globalAlpha = alpha; c.fillStyle = "rgba(27,20,17,0.92)"; c.beginPath(); c.roundRect(st.W / 2 - boxW / 2, bottom - boxH, boxW, boxH, 14); c.fill();
+  c.restore();
+  lines.forEach((l, i) => st.drawText(l, st.W / 2, bottom - boxH + 13 + lh * (i + 0.5), { size, weight: 700, color: "#FFF8EC", align: "center", baseline: "middle", alpha, role: "caption" }));
+}
+
+st.start(t => {
+  const { W, H, safe, isPortrait } = st;
+  const a = Math.min(acts.length - 1, Math.floor(t / ACT));
+  wood(W, H);
+  // the pinned card the diorama sits on
+  const cardTop = safe.top + (isPortrait ? 200 : 140), cardBot = safe.bottom - (isPortrait ? 250 : 120);
+  const cx0 = W / 2, cy0 = (cardTop + cardBot) / 2, cw = safe.w + 40, ch = cardBot - cardTop;
+  c.save(); c.translate(cx0, cy0); c.rotate(-0.012 + boil(1, t));
+  const card = rect(-cw / 2, -ch / 2, cw, ch);
+  cut(card, P.card, { shadow: 12 });
+  c.save(); c.clip(card);
+  const [ccx, ccy, cz] = cam(t, a);
+  const base = isPortrait ? cw / 1250 : Math.min(cw / 2150, ch / 1000);
+  c.scale(base * cz, base * cz); c.translate(-ccx, -ccy);
+  const T = tq(t);
+  if (a === 1) steelShop(t);
+  else {
+    backdrop();
+    const finished = a === 0;
+    const built = finished ? 30 : T;
+    coin(finished ? 0 : smoothstep(13.2, 13.6, T) * (1 - smoothstep(14, 14.4, T)));
+    const cutaway = a === 4 ? smoothstep(24.2, 24.8, T) * (1 - smoothstep(29.4, 30, T)) : 0;
+    ship(t, { built, cutaway, modT: T, funnel: finished ? 1 : smoothstep(30.8, 31.8, T), lift: finished ? 0 : 22 * smoothstep(33, 35, T) });
+    if (!finished) crane(t, built);
+    water(finished ? FLOOR + 40 : lerp(FLOOR + 40, 70, smoothstep(30.6, 34, T)));
+    if (finished) magnifier(t);
+  }
+  c.restore();
+  pushpin(-cw / 2 + 30, -ch / 2 + 28); pushpin(cw / 2 - 30, -ch / 2 + 28);
+  c.restore();
+  c.drawImage(stock, 0, 0, W, H);
+
+  const [label, phrase] = acts[a];
+  const inA = smoothstep(a * ACT + 0.1, a * ACT + 0.6, t);
+  const top = safe.top + (isPortrait ? 40 : 10);
+  st.drawText(label, safe.left, top, { size: isPortrait ? 30 : 26, weight: 800, color: "#F6C75A", letterSpacing: 4, alpha: inA, baseline: "top", role: "label" });
+  st.drawText(phrase, safe.left, top + (isPortrait ? 56 : 42), { size: isPortrait ? 66 : 70, weight: 800, color: "#FFF8EC", alpha: inA, baseline: "top", maxWidth: safe.w, role: "headline" });
+  drawWrappedCaption(t);
+});
+</script>
+</body>
+</html>

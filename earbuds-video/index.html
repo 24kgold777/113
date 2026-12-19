@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What's Inside a Wireless Earbud</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials } from "/core/runtime/physical-world.js";
+import { clamp, lerp, smoothstep } from "/core/runtime/motion.js";
+import { RoundedBoxGeometry } from "/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js";
+
+const ACT = 6;
+const acts = [
+  ["MADE BEFORE YOU NOTICED", "What's packed inside an earbud?", "It's about the size of a grape, yet it holds a speaker, a radio, a battery and microphones."],
+  ["STEP 1 · TAKE IT APART", "Seven parts, one tiny shell", "Pull it apart and every part has one job. Most are smaller than a fingernail."],
+  ["STEP 2 · SPEAKER", "Electricity becomes sound", "Current runs through a coil, a magnet pushes it back and forth, and the cone moves air."],
+  ["STEP 3 · RADIO", "Music arrives as radio waves", "A Bluetooth chip catches the signal from your phone and turns it back into sound."],
+  ["STEP 4 · POWER & VOICE", "A battery fills the stem", "A small rechargeable battery sits in the stem, next to the microphones that pick up your voice."],
+  ["STEP 5 · SEALED", "Glued shut for good", "Everything is glued and sealed, then charged through two gold contacts at the bottom."],
+];
+const DUR = acts.length * ACT;
+const captions = acts.map(([, , text], i) => ({ start: i * ACT + 0.3, end: (i + 1) * ACT - 0.1, text }));
+const events = [{ t: 0.2, sfx: "whoosh", gain: 0.5 }, { t: 6.4, sfx: "riser", gain: 0.45 }];
+for (let k = 1; k < acts.length; k++) events.push({ t: k * ACT, sfx: "whoosh", gain: 0.4 });
+for (let k = 0; k < 6; k++) events.push({ t: 13.2 + k * 0.75, sfx: "pop", gain: 0.35 });
+for (let k = 0; k < 5; k++) events.push({ t: 19.4 + k * 0.9, sfx: "radar_ping", gain: 0.35 });
+events.push({ t: 26, sfx: "data_tick", gain: 0.4 }, { t: 27.5, sfx: "data_tick", gain: 0.4 });
+for (let k = 0; k < 7; k++) events.push({ t: 30.9 + k * 0.3, sfx: "click", gain: 0.45 });
+events.push({ t: 34.4, sfx: "chime", gain: 0.6 });
+events.sort((a, b) => a.t - b.t);
+
+const st = new ExplainerStage({
+  id: "earbud-cutaway", title: document.title, duration: DUR, fps: 30, bg: "#0F1117", captions, events,
+  chapters: acts.map(([label], i) => ({ title: label, start: i * ACT, end: (i + 1) * ACT })),
+});
+st.meta.bgm = "editorial_pulse";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+
+const world = createPhysicalWorld("noir-maquette", { shadowSpan: 8, fogDensity: 0.006, floor: false });
+const { scene, camera } = world;
+const root = new THREE.Group();
+root.position.y = 4.1;
+scene.add(root);
+
+const TEAL = "#3FC1C9";
+const mat = {
+  shell: new THREE.MeshPhysicalMaterial({ color: "#2B2F36", roughness: 0.34, metalness: 0.1, clearcoat: 0.7, clearcoatRoughness: 0.2 }),
+  tip: new THREE.MeshPhysicalMaterial({ color: TEAL, roughness: 0.62, metalness: 0, sheen: 0.4 }),
+  mesh: PhysicalMaterials.brushedMetal("#8A939C", 0.8, 0.42),
+  cone: PhysicalMaterials.paper("#D8D2C4"),
+  dark: new THREE.MeshStandardMaterial({ color: "#1A1C21", roughness: 0.6 }),
+  magnet: PhysicalMaterials.brushedMetal("#B8BEC6", 0.9, 0.28),
+  copper: new THREE.MeshStandardMaterial({ color: "#E58649", metalness: 0.85, roughness: 0.3, emissive: "#E58649", emissiveIntensity: 0 }),
+  board: new THREE.MeshStandardMaterial({ color: "#16624A", roughness: 0.55 }),
+  chip: new THREE.MeshStandardMaterial({ color: "#111317", roughness: 0.4, emissive: TEAL, emissiveIntensity: 0 }),
+  gold: new THREE.MeshStandardMaterial({ color: "#FFC266", metalness: 0.95, roughness: 0.22, emissive: "#FFC266", emissiveIntensity: 0 }),
+  can: PhysicalMaterials.brushedMetal("#C7CDD4", 0.9, 0.3),
+  wrap: new THREE.MeshStandardMaterial({ color: "#2F6FDE", roughness: 0.5, emissive: "#4F8CFF", emissiveIntensity: 0 }),
+};
+mat.cone.side = THREE.DoubleSide;
+function add(parent, geo, m, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o;
+}
+
+// parts: assembled at the origin of each group, explode offset in root space
+const parts = {};
+// the speaker stack points along D (toward the ear canal), the stem hangs straight down
+const D = new THREE.Vector3(0.62, 0.68, 0.39).normalize();
+const AXIAL = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D);
+function part(key, label, side, base, off) {
+  const g = new THREE.Group(); root.add(g);
+  const b = typeof base === "number" ? new THREE.Vector3(0, base, 0) : base;
+  if (typeof base !== "number") g.quaternion.copy(AXIAL);
+  parts[key] = { g, label, side, base: b, off: off.isVector3 ? off : new THREE.Vector3(...off) };
+  g.position.copy(b);
+  return g;
+}
+
+const tip = part("tip", "Silicone ear tip", 1, D.clone().multiplyScalar(0.82), D.clone().multiplyScalar(2.7));
+add(tip, new THREE.LatheGeometry([[0, 0], [0.22, 0], [0.24, 0.12], [0.5, 0.2], [0.6, 0.38], [0.52, 0.56], [0.28, 0.66], [0, 0.68]].map(([x, y]) => new THREE.Vector2(x, y)), 64), mat.tip);
+
+const grille = part("grille", "Mesh grille", 1, D.clone().multiplyScalar(0.8), D.clone().multiplyScalar(1.95));
+add(grille, new THREE.CylinderGeometry(0.42, 0.42, 0.04, 48), mat.mesh);
+
+const driver = part("driver", "Speaker driver", 1, D.clone().multiplyScalar(0.45), D.clone().multiplyScalar(1.25));
+const cone = add(driver, new THREE.CylinderGeometry(0.5, 0.17, 0.16, 48, 1, true), mat.cone);
+add(driver, new THREE.TorusGeometry(0.49, 0.035, 12, 48), mat.dark, 0, 0.08).rotation.x = Math.PI / 2;
+const coil = add(driver, new THREE.TorusGeometry(0.2, 0.045, 12, 40), mat.copper, 0, -0.1);
+coil.rotation.x = Math.PI / 2;
+add(driver, new THREE.CylinderGeometry(0.24, 0.24, 0.2, 40), mat.magnet, 0, -0.24);
+
+const shell = part("shell", "Outer shell", -1, 0, [-2.6, 0.25, 0]);
+add(shell, new THREE.SphereGeometry(0.95, 48, 32), mat.shell).scale.set(1, 0.82, 1.05);
+add(shell, new THREE.CylinderGeometry(0.3, 0.26, 2.6, 40), mat.shell, 0, -1.95);
+add(shell, new THREE.CylinderGeometry(0.305, 0.305, 0.06, 40), mat.tip, 0, -0.85);
+for (const x of [-0.1, 0.1]) add(shell, new THREE.CylinderGeometry(0.055, 0.055, 0.04, 20), mat.gold, x, -3.26);
+
+const board = part("board", "Bluetooth chip", 1, -0.55, [2.5, -0.65, 0]);
+add(board, new RoundedBoxGeometry(0.82, 0.06, 0.56, 2, 0.02), mat.board);
+add(board, new RoundedBoxGeometry(0.3, 0.07, 0.3, 2, 0.02), mat.chip, -0.08, 0.06, 0);
+add(board, new THREE.BoxGeometry(0.6, 0.018, 0.06), mat.gold, 0, 0.04, 0.22);
+for (let k = 0; k < 4; k++) add(board, new THREE.BoxGeometry(0.07, 0.05, 0.04), mat.can, 0.25, 0.05, -0.18 + k * 0.1);
+
+const battery = part("battery", "Battery", -1, -1.95, [0, -0.15, 0]);
+add(battery, new THREE.CylinderGeometry(0.2, 0.2, 1.5, 40), mat.can);
+add(battery, new THREE.CylinderGeometry(0.206, 0.206, 1.05, 40), mat.wrap);
+
+const mics = part("mics", "Microphones", 1, -2.95, [2.2, -0.15, 0]);
+for (const x of [-0.14, 0.14]) {
+  add(mics, new THREE.CylinderGeometry(0.075, 0.075, 0.1, 24), mat.dark, x, 0);
+  add(mics, new THREE.TorusGeometry(0.075, 0.012, 8, 24), mat.gold, x, 0.05).rotation.x = Math.PI / 2;
+}
+
+const ORDER = ["tip", "grille", "driver", "shell", "board", "battery", "mics"];
+const FOCUS = [[], ORDER, ["driver", "grille", "tip"], ["board"], ["battery", "mics"], []];
+// camera: [target x, y, z (root space), distance, yaw, elevation]
+const CAMS = [
+  [0.2, -0.45, 0, 17, 0.55, 0.16], [0.5, 0.1, 0, 25, 0.32, 0.2], [1.05, 1.15, 0.65, 8.5, 0.45, 0.3],
+  [2.5, -1.1, 0, 9, 0.18, 0.5], [1.0, -2.4, 0, 12, 0.32, 0.22], [0.2, -0.45, 0, 17, -0.35, 0.16],
+];
+function camAt(t, a) {
+  const cur = CAMS[a], prev = CAMS[Math.max(0, a - 1)];
+  const k = a === 0 ? 1 : smoothstep(a * ACT, a * ACT + 1.4, t);
+  const c = cur.map((v, i) => lerp(prev[i], v, k));
+  if (a === 0) c[4] = lerp(0.75, 0.2, smoothstep(0, ACT, t));
+  if (a === 5) c[4] = lerp(prev[4], cur[4], smoothstep(30, 35.5, t));
+  c[3] *= (st.isPortrait ? [1.0, 1.25, 1.55, 1.55, 1.55, 1.0][a] : 1) * (1 - 0.015 * (t % ACT));
+  return c;
+}
+
+function explodeAt(t, i) {
+  const out = smoothstep(6.4 + i * 0.16, 8.8 + i * 0.16, t);
+  const back = smoothstep(30.4 + (6 - i) * 0.26, 32.2 + (6 - i) * 0.26, t);
+  return out * (1 - back);
+}
+
+const tmp = new THREE.Vector3();
+function screenOf(key, dy = 0) {
+  const g = parts[key].g;
+  tmp.set(0, dy, 0); g.localToWorld(tmp);
+  return world.projectWorldToStage(st, tmp);
+}
+
+function drawLabels(t, a) {
+  const ctx = st.ctx;
+  const size = st.isPortrait ? 24 : 26;
+  const minY = st.safe.top + (st.isPortrait ? 200 : 170), maxY = st.safe.bottom - (st.isPortrait ? 150 : 110);
+  for (const side of [-1, 1]) {
+    const items = ORDER.filter(k => parts[k].side === side).map(k => {
+      const p = parts[k];
+      const f = FOCUS[a].includes(k) ? 1 : 0;
+      const alpha = smoothstep(a * ACT + 0.6, a * ACT + 1.4, t) * f * (a === 1 ? smoothstep(8.6, 9.4, t) : 1);
+      const s = screenOf(k, k === "shell" ? -0.6 : 0);
+      return { k, s, alpha, y: clamp(s.y, minY, maxY) };
+    }).filter(o => o.alpha > 0.01).sort((p, q) => p.y - q.y);
+    for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + 64);
+    for (const o of items) {
+      const x = side > 0 ? st.safe.right : st.safe.left;
+      const m = st.drawText(parts[o.k].label, x, o.y, { size, weight: 700, color: "#F8FAFC", align: side > 0 ? "right" : "left", baseline: "middle", alpha: o.alpha, role: "label" });
+      const w = (m && m.width) || 200;
+      const ex = side > 0 ? x - w - 18 : x + w + 18;
+      ctx.save(); ctx.globalAlpha = o.alpha * 0.85; ctx.strokeStyle = TEAL; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ex, o.y); ctx.lineTo(lerp(ex, o.s.x, 0.25), o.y); ctx.lineTo(o.s.x, o.s.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(o.s.x, o.s.y, 5, 0, Math.PI * 2); ctx.fillStyle = TEAL; ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+function rings(ctx, x, y, t, { color, inward = false, count = 4, maxR = 220, alpha = 1, arc = null }) {
+  for (let k = 0; k < count; k++) {
+    let ph = ((t * 0.9 + k / count) % 1);
+    if (inward) ph = 1 - ph;
+    const r = 30 + ph * maxR;
+    ctx.save(); ctx.globalAlpha = alpha * (1 - ph) * 0.9; ctx.strokeStyle = color; ctx.lineWidth = 4;
+    ctx.beginPath();
+    if (arc) ctx.arc(x, y, r, arc[0], arc[1]); else ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke(); ctx.restore();
+  }
+}
+
+
+// captions that wrap onto extra lines instead of shrinking (matters in 9:16)
+function drawWrappedCaption(t, bg, accent) {
+  const cue = captions.find(c => t >= c.start && t < c.end);
+  if (!cue) return;
+  const ctx = st.ctx, size = st.isPortrait ? 40 : 34, maxW = st.safe.w - 80, lh = size * 1.3;
+  const alpha = Math.min(smoothstep(cue.start, cue.start + 0.16, t), smoothstep(cue.end, cue.end - 0.14, t));
+  ctx.save(); ctx.font = `700 ${size}px Inter, -apple-system, sans-serif`;
+  const lines = []; let cur = "";
+  for (const w of cue.text.split(" ")) { const c = cur ? cur + " " + w : w; if (ctx.measureText(c).width > maxW && cur) { lines.push(cur); cur = w; } else cur = c; }
+  lines.push(cur);
+  const boxW = Math.max(...lines.map(l => ctx.measureText(l).width)) + 56, boxH = lines.length * lh + 26;
+  const bottom = st.safe.bottom - (st.isPortrait ? 40 : 8);
+  ctx.globalAlpha = alpha; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(st.W / 2 - boxW / 2, bottom - boxH, boxW, boxH, 16); ctx.fill();
+  ctx.strokeStyle = accent; ctx.globalAlpha = alpha * 0.45; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+  lines.forEach((l, i) => st.drawText(l, st.W / 2, bottom - boxH + 13 + lh * (i + 0.5), { size, weight: 700, color: "#FFFFFF", align: "center", baseline: "middle", alpha, role: "caption" }));
+}
+
+st.start(t => {
+  const a = Math.min(acts.length - 1, Math.floor(t / ACT));
+  ORDER.forEach((k, i) => {
+    const p = parts[k], e = explodeAt(t, i);
+    p.g.position.copy(p.base).addScaledVector(p.off, e);
+  });
+  // speaker, radio, battery and contact animation
+  const inA = (n) => smoothstep(n * ACT + 0.8, n * ACT + 1.4, t) * (1 - smoothstep((n + 1) * ACT - 0.4, (n + 1) * ACT, t));
+  cone.position.y = 0.025 * Math.sin(t * 46) * inA(2);
+  mat.copper.emissiveIntensity = (0.35 + 0.35 * Math.sin(t * 12)) * inA(2);
+  mat.chip.emissiveIntensity = (0.4 + 0.4 * Math.sin(t * 9)) * inA(3);
+  mat.wrap.emissiveIntensity = (0.3 + 0.25 * Math.sin(t * 5)) * inA(4);
+  mat.gold.emissiveIntensity = 0.7 * smoothstep(33, 34, t);
+  parts.board.g.rotation.x = 0.5 * explodeAt(t, 4);
+  parts.mics.g.rotation.x = 0.6 * explodeAt(t, 6);
+
+  const [tx, ty, tz, d, yaw, el] = camAt(t, a);
+  const target = new THREE.Vector3(tx, ty + root.position.y, tz);
+  camera.fov = st.isPortrait ? 38 : 24;
+  camera.position.set(target.x + d * Math.sin(yaw) * Math.cos(el), target.y + d * Math.sin(el), target.z + d * Math.cos(yaw) * Math.cos(el));
+  camera.lookAt(target);
+  camera.updateProjectionMatrix();
+  root.updateMatrixWorld(true);
+  world.renderToStage(st);
+
+  const ctx = st.ctx;
+  if (inA(2) > 0) { const s = screenOf("driver", 0.2); rings(ctx, s.x, s.y, t, { color: "#FFB27A", alpha: inA(2), maxR: 260, arc: [-Math.PI * 0.9, -Math.PI * 0.1] }); }
+  if (inA(3) > 0) { const s = screenOf("board"); rings(ctx, s.x, s.y, t, { color: TEAL, inward: true, alpha: inA(3), maxR: 300, arc: [-Math.PI * 0.35, Math.PI * 0.35] }); }
+  if (inA(4) > 0) { const s = screenOf("mics"); rings(ctx, s.x, s.y, t * 1.3, { color: "#9BD6FE", inward: true, alpha: inA(4), count: 3, maxR: 140, arc: [Math.PI * 0.15, Math.PI * 0.85] }); }
+
+  drawLabels(t, a);
+  // keep the headline readable over the model
+  const bandH = st.safe.top + (st.isPortrait ? 250 : 180);
+  const band = ctx.createLinearGradient(0, 0, 0, bandH);
+  band.addColorStop(0, "rgba(15,17,23,0.92)"); band.addColorStop(0.7, "rgba(15,17,23,0.75)"); band.addColorStop(1, "rgba(15,17,23,0)");
+  ctx.fillStyle = band; ctx.fillRect(0, 0, st.W, bandH);
+  const [label, phrase] = acts[a];
+  const inT = smoothstep(a * ACT + 0.1, a * ACT + 0.6, t);
+  const top = st.safe.top + (st.isPortrait ? 40 : 20);
+  st.drawText(label, st.safe.left, top, { size: st.isPortrait ? 30 : 26, weight: 800, color: TEAL, letterSpacing: 4, alpha: inT, baseline: "top", role: "label" });
+  st.drawText(phrase, st.safe.left, top + (st.isPortrait ? 56 : 46), { size: st.isPortrait ? 66 : 74, weight: 800, color: "#F8FAFC", alpha: inT, baseline: "top", maxWidth: st.safe.w, role: "headline" });
+  drawWrappedCaption(t, "rgba(8,10,14,0.88)", TEAL);
+});
+</script>
+</body>
+</html>
