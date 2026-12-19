@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How a Cruise Ship Is Built</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep } from "/core/runtime/motion.js";
+
+const ACT = 6;
+const acts = [
+  ["MADE BEFORE YOU NOTICED", "There's a coin under this ship", "Shipbuilders hide a coin under the keel for luck. Here's how the rest gets built."],
+  ["STEP 1 · STEEL", "Flat steel, cut to shape", "It starts as flat steel plates, cut by machine and welded into huge blocks."],
+  ["STEP 2 · KEEL", "A coin for luck", "The first block is lowered into a dry dock, right on top of the coin."],
+  ["STEP 3 · STACK", "Built like building blocks", "Block after block, the hull rises deck by deck. Dozens of blocks in all."],
+  ["STEP 4 · CABINS", "Cabins slide in like drawers", "Many cabins arrive finished from a factory, bathroom included, and slide in whole."],
+  ["STEP 5 · FLOAT", "Then add water", "The dock floods and the ship floats for the first time, roughly two years after the first cut."],
+];
+const DUR = acts.length * ACT;
+const captions = acts.map(([, , text], i) => ({ start: i * ACT + 0.3, end: (i + 1) * ACT - 0.1, text }));
+
+// ---- ship layout (side view, y grows downward; dock floor at 250, ground at 40) ----
+const COLW = 130, X0 = -780, FLOOR = 250, GROUND = 40, KEEL_X = -65;
+const ROWS = [
+  { y: 140, h: 80, c0: 0, c1: 11, kind: "red" },
+  { y: 60, h: 80, c0: 0, c1: 11, kind: "red" },
+  { y: -20, h: 80, c0: 0, c1: 11, kind: "navy" },
+  { y: -80, h: 60, c0: 1, c1: 10, kind: "white" },
+  { y: -140, h: 60, c0: 1, c1: 10, kind: "white" },
+  { y: -200, h: 60, c0: 1, c1: 10, kind: "white" },
+  { y: -260, h: 60, c0: 2, c1: 9, kind: "white" },
+  { y: -320, h: 60, c0: 2, c1: 9, kind: "white" },
+];
+const blocks = [];
+ROWS.forEach((r, ri) => { for (let c = r.c0; c <= r.c1; c++) blocks.push({ ri, c, x: X0 + c * COLW, ...r }); });
+blocks.sort((a, b) => a.ri - b.ri || Math.abs(a.c - 5) - Math.abs(b.c - 5) || a.c - b.c);
+const FIRST_LAND = 15.6, REST_A = 18.4, REST_B = 23.4, DROP = 0.55;
+blocks.forEach((b, k) => { b.land = k === 0 ? FIRST_LAND : lerp(REST_A, REST_B, (k - 1) / (blocks.length - 2)); });
+
+// cabin modules: 3 cabin decks x 20 slots, filled from the far (left) end
+const modules = [];
+for (let r = 3; r <= 5; r++) for (let s = 0; s < 20; s++) modules.push({ r, s, x: X0 + COLW + s * 65, start: 24.6 + s * 0.17 + (r - 3) * 0.05 });
+
+const events = [{ t: 0.2, sfx: "whoosh", gain: 0.5 }, { t: 5.0, sfx: "chime", gain: 0.6 }];
+for (let k = 1; k < acts.length; k++) events.push({ t: k * ACT, sfx: "whoosh", gain: 0.45 });
+events.push({ t: 6.6, sfx: "riser", gain: 0.35 }, { t: 13.4, sfx: "chime", gain: 0.5 }, { t: FIRST_LAND, sfx: "sub_drop", gain: 0.8 });
+for (let k = 0; k < 8; k++) events.push({ t: 9.8 + k * 0.22, sfx: "click", gain: 0.4 });
+events.push({ t: 11.6, sfx: "stamp", gain: 0.6 });
+blocks.forEach((b, k) => { if (k > 0 && k % 7 === 0) events.push({ t: b.land, sfx: "stamp", gain: 0.45 }); });
+modules.forEach((m, k) => { if (m.r === 4 && m.s % 3 === 0) events.push({ t: m.start + 1.1, sfx: "click", gain: 0.4 }); });
+events.push({ t: 30.6, sfx: "riser", gain: 0.5 }, { t: 34.8, sfx: "chime", gain: 0.6 });
+events.sort((a, b) => a.t - b.t);
+
+const st = new ExplainerStage({
+  id: "cruise-ship-build", title: document.title, duration: DUR, fps: 30, bg: "#EEF3F6", captions, events,
+  chapters: acts.map(([label], i) => ({ title: label, start: i * ACT, end: (i + 1) * ACT })),
+});
+st.meta.bgm = "bento_warm";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+
+const C = {
+  sky: "#EEF3F6", ground: "#D9D2C5", pit: "#C9C0B2", wall: "#B5AB9C", ink: "#23202A", red: "#C8352E",
+  hullRed: "#A8432F", navy: "#1F3A5F", white: "#FAFBFC", window: "#6F93B3", seam: "rgba(20,30,45,0.28)",
+  crane: "#D9472B", steel: "#B9C0C8", steelDark: "#7E8792", water: "rgba(58,128,186,0.82)", gold: "#E8B931",
+};
+const FILL = { red: C.hullRed, navy: C.navy, white: C.white };
+
+function hullPath(ctx) {
+  ctx.beginPath();
+  ctx.moveTo(-780, -20); ctx.lineTo(800, -20);
+  ctx.quadraticCurveTo(700, 120, 560, 220);
+  ctx.lineTo(-700, 220); ctx.quadraticCurveTo(-780, 220, -780, 140);
+  ctx.closePath();
+}
+
+function drawBlockFace(ctx, b, x, y, cut) {
+  ctx.fillStyle = FILL[b.kind]; ctx.fillRect(x, y, COLW, b.h);
+  if (b.kind === "white") {
+    if (cut > 0 && b.ri >= 3 && b.ri <= 5) {
+      ctx.globalAlpha = cut; ctx.fillStyle = "#2B3442"; ctx.fillRect(x + 3, y + 3, COLW - 6, b.h - 6); ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = C.window;
+      for (const wx of [14, 79]) ctx.fillRect(x + wx, y + 18, 38, 22);
+    }
+  }
+  ctx.strokeStyle = C.seam; ctx.lineWidth = 2; ctx.strokeRect(x, y, COLW, b.h);
+}
+
+function drawModule(ctx, x, y) {
+  ctx.fillStyle = "#F4F1EA"; ctx.fillRect(x + 4, y + 5, 57, 50);
+  ctx.fillStyle = "#9CC3E0"; ctx.fillRect(x + 8, y + 36, 30, 14);
+  ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x + 8, y + 32, 10, 6);
+  ctx.fillStyle = "#CDD3DA"; ctx.beginPath(); ctx.roundRect(x + 42, y + 12, 16, 38, 4); ctx.fill();
+  ctx.strokeStyle = "rgba(20,30,45,0.35)"; ctx.lineWidth = 1.5; ctx.strokeRect(x + 4, y + 5, 57, 50);
+}
+
+function drawDock(ctx, t, { water = FLOOR, coin = true, coinGlint = 0 } = {}) {
+  ctx.fillStyle = C.ground; ctx.fillRect(-3000, GROUND, 6000, 900);
+  ctx.fillStyle = C.pit; ctx.fillRect(-1000, GROUND, 2000, FLOOR - GROUND + 30);
+  ctx.fillStyle = C.wall; ctx.fillRect(-1000, GROUND, 24, FLOOR - GROUND + 30); ctx.fillRect(976, GROUND, 24, FLOOR - GROUND + 30);
+  ctx.fillStyle = "#A39988"; ctx.fillRect(-1000, FLOOR + 30, 2000, 14);
+  for (let c = 0; c < 11; c++) { ctx.fillStyle = "#5D636C"; ctx.fillRect(X0 + c * COLW + 45, 220, 40, FLOOR + 30 - 220); }
+  if (coin) {
+    ctx.save(); ctx.translate(KEEL_X, 232);
+    ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
+    ctx.strokeStyle = "#B88A16"; ctx.lineWidth = 2; ctx.stroke();
+    if (coinGlint > 0) {
+      ctx.globalAlpha = coinGlint; ctx.strokeStyle = "#FFF6C8"; ctx.lineWidth = 2.5;
+      const g = 12 + 10 * coinGlint;
+      ctx.beginPath(); ctx.moveTo(-g, 0); ctx.lineTo(g, 0); ctx.moveTo(0, -g); ctx.lineTo(0, g); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawShip(ctx, tb, { cut = 0, funnel = 0, lift = 0, modT = -1 } = {}) {
+  ctx.save(); ctx.translate(0, -lift);
+  // hull rows are clipped to the hull silhouette
+  ctx.save(); hullPath(ctx); ctx.clip();
+  for (const b of blocks) {
+    if (b.ri > 2 || tb < b.land - DROP) continue;
+    const p = smoothstep(b.land - DROP, b.land, tb);
+    drawBlockFace(ctx, b, b.x, b.y - (1 - p) * (1 - p) * 420, 0);
+  }
+  ctx.restore();
+  for (const b of blocks) {
+    if (b.ri <= 2 || tb < b.land - DROP) continue;
+    const p = smoothstep(b.land - DROP, b.land, tb);
+    drawBlockFace(ctx, b, b.x, b.y - (1 - p) * (1 - p) * 420, cut);
+  }
+  if (cut > 0 && modT >= 0) {
+    ctx.globalAlpha = cut;
+    for (const m of modules) {
+      if (modT < m.start) continue;
+      const e = smoothstep(m.start, m.start + 1.1, modT);
+      drawModule(ctx, lerp(1050, m.x, e), ROWS[m.r].y);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (funnel > 0) {
+    const fy = -(1 - funnel) * (1 - funnel) * 300;
+    ctx.fillStyle = C.white; ctx.beginPath(); ctx.moveTo(-470, -320 + fy); ctx.lineTo(-330, -320 + fy); ctx.lineTo(-350, -420 + fy); ctx.lineTo(-460, -420 + fy); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = C.navy; ctx.fillRect(-462, -420 + fy, 113, 22);
+    ctx.strokeStyle = C.seam; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawCrane(ctx, tb) {
+  let active = null;
+  for (const b of blocks) if (tb >= b.land - DROP - 0.4 && tb < b.land + 0.05 && (!active || b.land > active.land)) active = b;
+  const target = active || blocks[0];
+  const tx = target.x + COLW / 2;
+  const p = active ? smoothstep(active.land - DROP, active.land, tb) : 1;
+  const hookY = active ? active.y - (1 - p) * (1 - p) * 420 : -560;
+  ctx.fillStyle = C.crane;
+  ctx.fillRect(-1090, -640, 50, GROUND + 640); ctx.fillRect(1040, -640, 50, GROUND + 640);
+  ctx.fillRect(-1120, -660, 2240, 56);
+  ctx.fillStyle = "#FFFFFF"; for (let x = -1080; x < 1080; x += 120) ctx.fillRect(x, -640, 50, 16);
+  ctx.fillStyle = "#3E4450"; ctx.fillRect(tx - 45, -610, 90, 36);
+  ctx.strokeStyle = "#3E4450"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(tx, -574); ctx.lineTo(tx, hookY); ctx.stroke();
+}
+
+function drawSteelShop(ctx, t) {
+  const L = t - ACT;
+  ctx.fillStyle = "#E4E0D8"; ctx.fillRect(1900, -900, 2600, 1800);
+  // top-down cutting table with a plate; torch traces a hull rib
+  ctx.fillStyle = "#4A4F57"; ctx.fillRect(2440, -230, 520, 400);
+  ctx.fillStyle = C.steel; ctx.fillRect(2480, -190, 440, 320);
+  const pts = ribPoints();
+  const p = smoothstep(0.5, 3.6, L);
+  const lift = smoothstep(3.8, 4.4, L);
+  ctx.save(); ctx.translate(2700, -40);
+  if (lift > 0) { ctx.globalAlpha = 1 - lift; }
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  drawPartial(ctx, pts, p, "#2E3238", 12);
+  drawPartial(ctx, pts, p, "rgba(255,150,50,0.9)", 4, Math.max(0, p - 0.12));
+  ctx.globalAlpha = 1;
+  if (p > 0 && p < 1) {
+    const [hx, hy] = pointAt(pts, p);
+    ctx.fillStyle = "#3E4450"; ctx.beginPath(); ctx.arc(hx, hy, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#FFB347";
+    for (let k = 0; k < 7; k++) {
+      const a = k * 0.9 + L * 23, r = 18 + ((L * 60 + k * 13) % 26);
+      ctx.fillRect(hx + Math.cos(a) * r, hy + Math.sin(a) * r, 4, 4);
+    }
+  }
+  ctx.restore();
+  // the block: ribs stand up one by one, then the shell plates close it
+  ctx.save(); ctx.translate(3330, 10);
+  const shell = smoothstep(5.4, 5.9, L);
+  for (let k = 7; k >= 0; k--) {
+    const a = smoothstep(3.8 + k * 0.22, 4.1 + k * 0.22, L);
+    if (a <= 0) continue;
+    ctx.globalAlpha = a; ctx.save(); ctx.translate(k * 22, -k * 13);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    drawPartial(ctx, pts, 1, k === 0 ? "#6E7781" : C.steelDark, 12);
+    ctx.restore();
+  }
+  ctx.globalAlpha = shell;
+  const o = [7 * 22, -7 * 13];
+  const quad = (a, b, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(b[0] + o[0], b[1] + o[1]); ctx.lineTo(a[0] + o[0], a[1] + o[1]); ctx.closePath(); ctx.fill(); };
+  quad([-110, -90], [-110, 60], "#9AA3AE");
+  quad([-110, 60], [110, 60], "#8C959F");
+  ctx.fillStyle = "#B4BCC5"; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (const q of pts) ctx.lineTo(q[0], q[1]);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = C.seam; ctx.lineWidth = 2; ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+let _rib = null;
+function ribPoints() {
+  if (_rib) return _rib;
+  const pts = [[-110, -90], [-110, 20]];
+  const q = (p0, c, p1) => { for (let i = 1; i <= 10; i++) { const s = i / 10; pts.push([(1 - s) ** 2 * p0[0] + 2 * (1 - s) * s * c[0] + s * s * p1[0], (1 - s) ** 2 * p0[1] + 2 * (1 - s) * s * c[1] + s * s * p1[1]]); } };
+  q([-110, 20], [-110, 90], [-40, 90]); pts.push([40, 90]); q([40, 90], [110, 90], [110, 20]); pts.push([110, -90]);
+  let acc = 0; pts[0][2] = 0;
+  for (let i = 1; i < pts.length; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); pts[i][2] = acc; }
+  pts.total = acc; return (_rib = pts);
+}
+function pointAt(pts, p) {
+  const d = p * pts.total;
+  for (let i = 1; i < pts.length; i++) if (pts[i][2] >= d) {
+    const s = (d - pts[i - 1][2]) / (pts[i][2] - pts[i - 1][2] || 1);
+    return [lerp(pts[i - 1][0], pts[i][0], s), lerp(pts[i - 1][1], pts[i][1], s)];
+  }
+  return pts[pts.length - 1];
+}
+function drawPartial(ctx, pts, p, color, width, from = 0) {
+  if (p <= from) return;
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+  const [sx, sy] = pointAt(pts, from); ctx.moveTo(sx, sy);
+  for (const q of pts) if (q[2] > from * pts.total && q[2] < p * pts.total) ctx.lineTo(q[0], q[1]);
+  const [ex, ey] = pointAt(pts, p); ctx.lineTo(ex, ey); ctx.stroke();
+}
+
+const CAMS = [null, [3150, -40, 1.05], [0, -120, 0.72], [0, -170, 0.72], [0, -175, 1.2], [0, -150, 0.72]];
+function camAt(t, a) {
+  const pm = st.isPortrait ? 0.62 : 1;
+  if (a === 0) {
+    const k = smoothstep(1.2, 5.4, t);
+    return [lerp(0, KEEL_X, k), lerp(-150, 215, k), lerp(0.72, 2.6, k) * pm];
+  }
+  const cur = CAMS[a];
+  if (a <= 2) {
+    const push = (t - a * ACT) / ACT;
+    return [cur[0], cur[1] + (a === 2 ? 60 * push : 0), cur[2] * (1 + 0.04 * push) * pm];
+  }
+  const prev = CAMS[a - 1], k = smoothstep(a * ACT, a * ACT + 1.3, t);
+  return [lerp(prev[0], cur[0], k), lerp(prev[1], cur[1], k), lerp(prev[2], cur[2], k) * pm];
+}
+
+st.start(t => {
+  const ctx = st.ctx;
+  const a = Math.min(acts.length - 1, Math.floor(t / ACT));
+  ctx.fillStyle = C.sky; ctx.fillRect(0, 0, st.W, st.H);
+  const [cx, cy, z] = camAt(t, a);
+  ctx.save();
+  ctx.translate(st.W / 2, st.H * (st.isPortrait ? 0.56 : 0.58));
+  ctx.scale(z, z);
+  ctx.translate(-cx, -cy);
+  if (a === 1) {
+    drawSteelShop(ctx, t);
+  } else {
+    const finished = a === 0;
+    const tb = finished ? 30 : t;
+    const water = finished ? FLOOR + 40 : lerp(FLOOR + 40, 70, smoothstep(30.6, 34, t));
+    const cut = a === 4 ? smoothstep(24.2, 24.8, t) * (1 - smoothstep(29.4, 30, t)) : 0;
+    drawDock(ctx, t, { coinGlint: finished ? smoothstep(4.6, 5.2, t) * (1 - smoothstep(5.6, 6, t)) : smoothstep(13.2, 13.6, t) * (1 - smoothstep(14, 14.4, t)) });
+    drawShip(ctx, tb, { cut, modT: t, funnel: finished ? 1 : smoothstep(30.8, 31.8, t), lift: finished ? 0 : 22 * smoothstep(33, 35, t) });
+    if (!finished) drawCrane(ctx, tb);
+    if (water < FLOOR + 30) {
+      ctx.fillStyle = C.water; ctx.fillRect(-976, water, 1952, FLOOR + 30 - water);
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.fillRect(-976, water, 1952, 4);
+    }
+  }
+  ctx.restore();
+  const flash = Math.max(1 - clamp(Math.abs(t - ACT) / 0.3, 0, 1), 1 - clamp(Math.abs(t - 2 * ACT) / 0.3, 0, 1));
+  if (flash > 0) { ctx.fillStyle = `rgba(238,243,246,${flash})`; ctx.fillRect(0, 0, st.W, st.H); }
+
+  // soft sky band keeps the headline readable over whatever the camera is looking at
+  const bandH = st.safe.top + (st.isPortrait ? 260 : 190);
+  const band = ctx.createLinearGradient(0, 0, 0, bandH);
+  band.addColorStop(0, "rgba(238,243,246,0.96)"); band.addColorStop(0.7, "rgba(238,243,246,0.85)"); band.addColorStop(1, "rgba(238,243,246,0)");
+  ctx.fillStyle = band; ctx.fillRect(0, 0, st.W, bandH);
+  const [label, phrase] = acts[a];
+  const inA = smoothstep(a * ACT + 0.1, a * ACT + 0.6, t);
+  const top = st.safe.top + (st.isPortrait ? 40 : 20);
+  st.drawText(label, st.safe.left, top, { size: st.isPortrait ? 30 : 26, weight: 800, color: C.red, letterSpacing: 4, alpha: inA, baseline: "top", role: "label" });
+  st.drawText(phrase, st.safe.left, top + (st.isPortrait ? 56 : 46), { size: st.isPortrait ? 70 : 76, weight: 800, color: C.ink, alpha: inA, baseline: "top", maxWidth: st.safe.w, role: "headline" });
+  st.drawCaptions(t, captions, { bg: "rgba(35,32,42,0.9)", accent: "#6F93B3" });
+});
+</script>
+</body>
+</html>
