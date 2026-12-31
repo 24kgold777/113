@@ -13,6 +13,8 @@ The user rejected "basic, generic" trivia (imitation crab, baby carrots, why tir
 2. **Clever engineering tricks hidden in products** - sneaky design most people never notice. Approved examples: microwave popcorn bags hide a thin metal patch that heats up; clear bar ice is frozen from one direction so the bubbles get pushed out.
 3. **The science behind popular claims, real or pseudo** - things people believe or buy, and what the science actually says (e.g. does a hangover cure work, why do noise-cancelling headphones make silence, is "blue light" from screens really keeping you awake). The answer must state the real evidence clearly; never present pseudoscience as true.
 
+**Strongest signal so far (user feedback, run 3):** out of 10 deep samples the user picked only "Are lab-grown diamonds fake?" because lots of people use/buy them right now AND there is a big real-world story behind them (China is mass-producing them). So favor questions that combine a hidden mechanism with something TIMELY: products many people are buying or using now, booming industries, recent shifts in how things are made (new factories, countries taking over production, new materials or tech replacing old ones), and current trends people see in the news or their feed. Each entry should include a **Why now** line (what makes it relevant this year, with a source).
+
 Rules for depth:
 - The surprise must be a MECHANISM ("how it actually works"), not just a fun origin fact or "it's made from X".
 - Skip anything a typical viewer has already seen in a viral video or listicle; if it appears on every "fun facts" list, it is too basic.
