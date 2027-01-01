@@ -1,26 +1,32 @@
-# Lab Diamonds: Step 4 motion prompts (shot pack)
+# Lab Diamonds: Step 4 motion prompts (continuous "one camera journey" style)
 
-Use these in the Higgsfield app (image-to-video). Settings for every clip:
-- **Image:** the keyframe as the START frame (all 13 are already in your Higgsfield library: History / Assets, made 31 Dec 2026)
-- **Aspect:** 9:16 | **Length:** 4 s (5 s if 4 isn't offered) | **Audio:** off (we add voice + sound later)
-- **Model:** pick one that shows an **Unlimited** badge on your plan, and use the same model for all 13 so they match
-- End every prompt with the style line: *"Keep the mint-green mascot's exact look. Smooth, gentle camera. No text appears."*
+Style model: the viral tongue/gut Reel. There are **no hard cuts**: every clip ENDS on the exact frame the next clip STARTS on, so the camera seems to fly through one unbroken world (dive in, zoom into the microscopic, pull back out).
 
-| # | Keyframe | Voiceover line | Motion prompt |
+## How to make each clip in the Higgsfield app
+- Use an image-to-video model that accepts a **start frame AND an end frame** (Seedance 2.5 / 2.6 "omni reference", or Kling with first + last frame). Pick one with an **Unlimited** badge on your plan and use it for all clips.
+- **Start image** = the first keyframe listed, **End image** = the second keyframe listed.
+- 9:16, **4 s** (5 s if 4 isn't offered), audio **off**.
+- Add this line to every prompt: *"One continuous camera move, no cuts. Keep the mint-green mascot's exact look. Glossy stylized-realistic 3D, dark background with a soft top spotlight. No text."*
+- All keyframes are in your Higgsfield library (History / Assets, 31 Dec 2026 and 1 Jan 2027). Use the latest versions (not the v1 ones).
+
+## The 14 clips (keyframes 01-13 plus 08b, the carbon-atom close-up)
+
+| Clip | Start -> End | Voiceover line | Camera journey prompt |
 |---|---|---|---|
-| 01 | keyframes/01.png | This diamond was grown from gas in a few weeks. | The diamond slowly spins in the air as pale blue gas swirls into it and sparkles flare; the mascot leans back with wide eyes, then pokes the diamond. Slow push-in. |
-| 02 | keyframes/02.png | Mined diamonds form about 150 kilometers underground. | The rock with the mascot on top falls down through the Earth's layers toward the glowing orange mantle, dust trailing; camera follows it down. |
-| 03 | keyframes/03.png | Crushing pressure, huge heat, often a billion years. | The rock walls slowly squeeze inward, the rough diamond glows brighter red, sparks rise, the clock hands spin fast; the mascot gets squished flatter and blinks. |
-| 04 | keyframes/04.png | In 1954, a scientist copied that in a giant press. | The mascot pushes the lever down, the heavy press slams down, and a bright diamond bursts out with a white sparkle. Slight camera shake on impact. |
-| 05 | keyframes/05.png | Tiny diamond seeds sit in a vacuum chamber. | The tray slides slowly into the round chamber as the mascot sets down the last seed plate; tiny sparkles glint on the plates. |
-| 06 | keyframes/06.png | It fills with methane, the gas in your stove. | Soft blue gas pours in from the top and spreads over the seed plates; the stove flame in the bubble flickers; the mascot sniffs and waves the gas away. |
-| 07 | keyframes/07.png | Microwaves turn the gas into a glowing plasma. | The soft pink-violet plasma ball pulses and brightens, glow washing over the seeds; the mascot shields its eyes and leans back. |
-| 08 | keyframes/08.png | Carbon rains onto the seeds, atom by atom, for weeks. | Sparkling carbon specks fall like snow onto the stack, which grows taller layer by layer; the mascot catches a speck and presses it onto the stack. |
-| 09 | keyframes/09.png | Same carbon, same crystal. Only gem labs can tell. | The scale wobbles gently and settles level; the violet UV beam sweeps across the left diamond, making its growth stripes glow; the mascot shrugs. |
-| 10 | keyframes/10.png | Now China makes most of them. | Slow camera glide down the endless rows of presses, steam drifting, the glowing China map pulsing and the Henan province glowing gold under the mascot, who spreads its arms. |
-| 11 | keyframes/11.png | Wholesale prices crashed about 90 percent. | The tall crystal bar shatters and collapses, shards fly, the price tag tumbles; the mascot falls onto its back with dizzy eyes. |
-| 12 | keyframes/12.png | Even diamond giant De Beers shut its lab brand. | The diamond neon sign flickers and goes fully dark with a few sparks; the mascot flips the hanging door sign and looks back sadly. |
-| 13 | keyframes/13.png | Real diamond or fake? Comment real or fake. | The diamond spins in the gas swirl exactly like the opening shot; the mascot raises the two blank cards and tilts its head at the viewer. Ends on the same framing as clip 01 so the video loops. |
+| A | 01 -> 02 | This diamond was grown from gas in a few weeks. | The diamond spins as gas swirls into it and the mascot gasps; then the camera plunges straight down past the diamond, the black floor cracks open, and we dive through the ground into the Earth's layers where the mascot is now riding a falling rock. |
+| B | 02 -> 03 | Mined diamonds form about 150 kilometers underground. | Follow the falling rock down through the glowing layers; the camera keeps diving until dark rock walls rise up on both sides and close in around a red-hot rough diamond. |
+| C | 03 -> 04 | Crushing pressure, huge heat, often a billion years. | The rock walls squeeze, the clock hands spin, the diamond glows brighter; then the red glow drains to black-and-white as the rock walls turn into the steel columns of a 1950s press, the camera pulling back to reveal the lab. |
+| D | 04 -> 05 | In 1954, a scientist copied that in a giant press. | The mascot pushes the lever, the press slams and a diamond bursts out with a flash; the flash fills the frame and color returns as the camera glides forward into a modern round steel chamber with a tray of seed plates. |
+| E | 05 -> 06 | Tiny diamond seeds sit in a vacuum chamber. | The mascot sets down the last seed plate and the tray slides inside; the camera follows it through the porthole into the chamber, where blue gas begins to pour in from above. |
+| F | 06 -> 07 | It fills with methane, the gas in your stove. | Gas swirls over the seed plates and the mascot waves it away; the gas gathers into a ball in the center and ignites into a glowing pink-violet plasma. |
+| G | 07 -> 08 | Microwaves turn the gas into a glowing plasma. | The plasma pulses and brightens while the mascot shields its eyes; sparkling carbon specks begin raining out of the glow, and the camera tilts down to the seed stack growing below. |
+| H | 08 -> 08b | Carbon rains onto the seeds, atom by atom, for weeks. | Carbon snow falls onto the stack, which grows layer by layer; the camera zooms straight into the top layer, deeper and deeper, until the crystal opens into a glowing lattice of carbon atoms, with the mascot now tiny and riding an atom. |
+| I | 08b -> 09 | (continues) ...atom by atom... / Same carbon, same crystal. | New atoms snap into the lattice with little flashes as the mascot presses one in; then the camera pulls all the way back out of the crystal, revealing it is one of two identical diamonds sitting on a brass scale. |
+| J | 09 -> 10 | Only gem labs can tell. / Now China makes most of them. | The UV beam makes one diamond's stripes glow and the mascot shrugs; the camera rises up and flies forward over the scale into a vast dark factory hall of endless presses, a glowing map of China spreading across the floor. |
+| K | 10 -> 11 | Now China makes most of them. / Wholesale prices crashed about 90 percent. | Glide down the rows of presses with steam drifting and Henan glowing gold under the mascot; the presses ahead rise up into tall crystal bars, and the tallest one cracks and starts to collapse. |
+| L | 11 -> 12 | Wholesale prices crashed about 90 percent. | The tall bar shatters, shards fly, the price tag tumbles and the mascot falls over dizzy; the shards scatter into the night and the camera pulls back to a dark street where a jewelry store's diamond sign is flickering out. |
+| M | 12 -> 13 | Even diamond giant De Beers shut its lab brand. | The sign goes dark with a few sparks and the mascot flips the door sign sadly; the last spark floats upward, grows, and becomes the spinning diamond from the opening, the mascot now holding up two blank cards below it. |
+| N | 13 -> 01 (loop) | Real diamond or fake? Comment real or fake. | The diamond keeps spinning in its gas swirl while the mascot tilts its head at the viewer; end on exactly the opening framing so the video loops back to clip A seamlessly. |
 
 ## After you make them
-Download all 13 clips (name them 01.mp4 ... 13.mp4) and upload them here, or tell me where they are in your Higgsfield library. I'll do Step 5 (voice) and Step 6 (captions, cuts, sound, final MP4).
+Download the clips (A.mp4 ... N.mp4) and upload them here. I'll lay them end to end, time them to the voiceover, add the word-by-word captions, proof labels and sound, and export the final 9:16 MP4 (Steps 5 and 6).
